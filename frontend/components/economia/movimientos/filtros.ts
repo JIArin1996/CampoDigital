@@ -1,15 +1,21 @@
 // Filtros del listado de movimientos: se guardan en la URL (para recargar o compartir sin perderlos).
 //
 //   ?pestana=movimientos&tipo=egreso&tit=<id>&tit=<id>&pag=<id>&rub=<id>&con=<id>&fac=<nombre>&estado=pendiente
-//    &anulados=1&periodo=mes&mes=2026-10 | periodo=anio&anio=2026 | periodo=rango&desde=…&hasta=…&orden=monto
+//    &anulados=1&periodo=ejercicio&ejercicio=2026 | periodo=mes&mes=2026-10 | periodo=anio&anio=2026
+//    | periodo=rango&desde=…&hasta=…&orden=monto
+//
+// Sin período en la URL: el ejercicio en curso (julio a junio, como en Resultado).
 //
 // Regla del titular: con titulares elegidos, cada movimiento cuenta solo con la parte de esos titulares
 // (según el reparto), y los totales también. Con un pagador elegido se usa el monto entero.
 
 import type { Movimiento, MovimientoTitular, Sentido } from "@/types/economia"
+import { periodoActual, rangoPeriodo } from "@/components/economia/formato"
 
 export type TipoFiltro = "" | Sentido
-export type PeriodoMov = { tipo: "mes"; mes: string } | { tipo: "anio"; anio: number } | { tipo: "rango"; desde: string; hasta: string }
+// ejercicio: el año en que empieza (2025 = 1/7/2025 a 30/6/2026)
+export type PeriodoMov = { tipo: "ejercicio"; ejercicio: number } | { tipo: "mes"; mes: string } | { tipo: "anio"; anio: number }
+  | { tipo: "rango"; desde: string; hasta: string }
 export type Orden = "fecha" | "monto"
 
 export interface FiltrosMov {
@@ -25,15 +31,18 @@ export interface FiltrosMov {
   orden: Orden
 }
 
-const mesActual = () => new Date().toLocaleDateString("en-CA").slice(0, 7)
 const esFecha = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v)
 
-export function leerFiltros(p: URLSearchParams): FiltrosMov {
+// El ejercicio de una fecha AAAA-MM-DD: el año en que empezó (de julio en adelante, ese año)
+export const ejercicioDe = (fecha: string) => Number(fecha.slice(5, 7)) >= 7 ? Number(fecha.slice(0, 4)) : Number(fecha.slice(0, 4)) - 1
+
+export function leerFiltros(p: URLSearchParams, hoy = new Date()): FiltrosMov {
   const tipo = p.get("tipo")
   const estado = p.get("estado")
-  let periodo: PeriodoMov = { tipo: "mes", mes: mesActual() }
-  const mes = p.get("mes"), anio = Number(p.get("anio")), desde = p.get("desde"), hasta = p.get("hasta")
-  if (p.get("periodo") === "anio" && anio > 2000) periodo = { tipo: "anio", anio }
+  let periodo: PeriodoMov = { tipo: "ejercicio", ejercicio: periodoActual(hoy).anio }
+  const mes = p.get("mes"), anio = Number(p.get("anio")), ejercicio = Number(p.get("ejercicio")), desde = p.get("desde"), hasta = p.get("hasta")
+  if (p.get("periodo") === "ejercicio" && ejercicio > 2000) periodo = { tipo: "ejercicio", ejercicio }
+  else if (p.get("periodo") === "anio" && anio > 2000) periodo = { tipo: "anio", anio }
   else if (p.get("periodo") === "rango" && esFecha(desde) && esFecha(hasta)) periodo = { tipo: "rango", desde, hasta }
   else if (mes && /^\d{4}-\d{2}$/.test(mes)) periodo = { tipo: "mes", mes }
   return {
@@ -53,7 +62,7 @@ export function leerFiltros(p: URLSearchParams): FiltrosMov {
 // La URL de unos filtros (conserva los demás parámetros, como la pestaña)
 export function escribirFiltros(base: URLSearchParams, f: FiltrosMov): string {
   const p = new URLSearchParams(base)
-  for (const k of ["tipo", "tit", "pag", "rub", "con", "fac", "estado", "anulados", "periodo", "mes", "anio", "desde", "hasta", "orden"]) p.delete(k)
+  for (const k of ["tipo", "tit", "pag", "rub", "con", "fac", "estado", "anulados", "periodo", "ejercicio", "mes", "anio", "desde", "hasta", "orden"]) p.delete(k)
   if (f.tipo) p.set("tipo", f.tipo)
   f.titulares.forEach(v => p.append("tit", v))
   f.pagadores.forEach(v => p.append("pag", v))
@@ -63,6 +72,7 @@ export function escribirFiltros(base: URLSearchParams, f: FiltrosMov): string {
   if (f.estado) p.set("estado", f.estado)
   if (f.anulados) p.set("anulados", "1")
   p.set("periodo", f.periodo.tipo)
+  if (f.periodo.tipo === "ejercicio") p.set("ejercicio", String(f.periodo.ejercicio))
   if (f.periodo.tipo === "mes") p.set("mes", f.periodo.mes)
   if (f.periodo.tipo === "anio") p.set("anio", String(f.periodo.anio))
   if (f.periodo.tipo === "rango") { p.set("desde", f.periodo.desde); p.set("hasta", f.periodo.hasta) }
@@ -73,6 +83,7 @@ export function escribirFiltros(base: URLSearchParams, f: FiltrosMov): string {
 // Fechas del período (inclusive)
 export function rangoDe(periodo: PeriodoMov): { desde: string; hasta: string } {
   if (periodo.tipo === "rango") return { desde: periodo.desde, hasta: periodo.hasta }
+  if (periodo.tipo === "ejercicio") return rangoPeriodo({ tipo: "ejercicio", anio: periodo.ejercicio })
   if (periodo.tipo === "anio") return { desde: `${periodo.anio}-01-01`, hasta: `${periodo.anio}-12-31` }
   const [a, m] = periodo.mes.split("-").map(Number)
   const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate()

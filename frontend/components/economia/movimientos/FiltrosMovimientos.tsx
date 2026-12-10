@@ -6,7 +6,8 @@ import { Check, ChevronDown, SlidersHorizontal, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { CAMPO, SELECT_NATIVO } from "@/components/shared/estilos"
-import { cantidadFiltros, rangoDe, type FiltrosMov, type PeriodoMov } from "@/components/economia/movimientos/filtros"
+import { cantidadFiltros, ejercicioDe, rangoDe, type FiltrosMov, type PeriodoMov } from "@/components/economia/movimientos/filtros"
+import { periodoActual } from "@/components/economia/formato"
 import { cn } from "@/lib/utils"
 
 export interface Opcion { id: string; nombre: string }
@@ -154,23 +155,32 @@ export function FiltrosMovimientos({ filtros, onCambio, opciones }: {
   )
 }
 
-// Mes (por defecto el actual), año o rango de fechas
+// Ejercicio julio-junio (por defecto el actual), mes, año o rango de fechas
 function SelectorPeriodo({ periodo, onCambio }: { periodo: PeriodoMov; onCambio: (p: PeriodoMov) => void }) {
   const { desde, hasta } = rangoDe(periodo)
   const anioHoy = new Date().getFullYear()
+  const ejercicioHoy = periodoActual().anio
   return (
     <div className="flex flex-wrap items-center gap-2">
       <select aria-label="Período" className={cn(SELECT_NATIVO, "w-auto")} value={periodo.tipo}
         onChange={e => {
           const t = e.target.value
-          if (t === "mes") onCambio({ tipo: "mes", mes: desde.slice(0, 7) })
+          if (t === "ejercicio") onCambio({ tipo: "ejercicio", ejercicio: ejercicioDe(desde) })
+          else if (t === "mes") onCambio({ tipo: "mes", mes: desde.slice(0, 7) })
           else if (t === "anio") onCambio({ tipo: "anio", anio: Number(desde.slice(0, 4)) })
           else onCambio({ tipo: "rango", desde, hasta })
         }}>
+        <option value="ejercicio">Ejercicio (jul-jun)</option>
         <option value="mes">Mes</option>
         <option value="anio">Año</option>
         <option value="rango">Entre fechas</option>
       </select>
+      {periodo.tipo === "ejercicio" && (
+        <select aria-label="Ejercicio" className={cn(SELECT_NATIVO, "w-28")} value={periodo.ejercicio}
+          onChange={e => onCambio({ tipo: "ejercicio", ejercicio: Number(e.target.value) })}>
+          {Array.from({ length: 8 }, (_, i) => ejercicioHoy - i).map(a => <option key={a} value={a}>{a}/{String(a + 1).slice(2)}</option>)}
+        </select>
+      )}
       {periodo.tipo === "mes" && (
         <Input type="month" aria-label="Mes" className={cn(CAMPO, "w-auto")} value={periodo.mes}
           onChange={e => e.target.value && onCambio({ tipo: "mes", mes: e.target.value })} />
